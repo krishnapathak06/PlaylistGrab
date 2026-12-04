@@ -79,7 +79,7 @@ struct DownloadsView: View {
                 }
 
                 Button {
-                    NSWorkspace.shared.open(URL(fileURLWithPath: downloadFolder, isDirectory: true))
+                    NSWorkspace.shared.open(URL(fileURLWithPath: state.activeBaseFolder, isDirectory: true))
                 } label: {
                     Label("Open Folder", systemImage: "folder")
                 }

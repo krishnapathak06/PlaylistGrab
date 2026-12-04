@@ -166,6 +166,74 @@ enum FolderPicker {
     }
 }
 
+struct GoogleDriveAccount: Identifiable, Hashable {
+    let email: String
+    let rootURL: URL
+    let myDriveURL: URL?
+
+    var id: String { rootURL.path }
+
+    var preferredStartURL: URL {
+        myDriveURL ?? rootURL
+    }
+}
+
+enum GoogleDriveHelper {
+    static var cloudStorageURL: URL {
+        FileManager.default.homeDirectoryForCurrentUser
+            .appendingPathComponent("Library", isDirectory: true)
+            .appendingPathComponent("CloudStorage", isDirectory: true)
+    }
+
+    static func detectAccounts() -> [GoogleDriveAccount] {
+        let fm = FileManager.default
+        guard let items = try? fm.contentsOfDirectory(
+            at: cloudStorageURL,
+            includingPropertiesForKeys: [.isDirectoryKey],
+            options: [.skipsHiddenFiles]
+        ) else {
+            return []
+        }
+
+        return items.compactMap { url in
+            let name = url.lastPathComponent
+            guard name.hasPrefix("GoogleDrive-") else { return nil }
+            let email = String(name.dropFirst("GoogleDrive-".count))
+            let myDrive = url.appendingPathComponent("My Drive", isDirectory: true)
+            let hasMyDrive = fm.fileExists(atPath: myDrive.path)
+            return GoogleDriveAccount(
+                email: email.isEmpty ? name : email,
+                rootURL: url,
+                myDriveURL: hasMyDrive ? myDrive : nil
+            )
+        }
+        .sorted { $0.email.localizedCaseInsensitiveCompare($1.email) == .orderedAscending }
+    }
+
+    static func defaultPickerStartPath(currentPath: String) -> String {
+        let trimmed = currentPath.trimmed
+        if !trimmed.isEmpty && FileManager.default.fileExists(atPath: trimmed) {
+            return trimmed
+        }
+        if let first = detectAccounts().first {
+            return first.preferredStartURL.path
+        }
+        if FileManager.default.fileExists(atPath: cloudStorageURL.path) {
+            return cloudStorageURL.path
+        }
+        return AppDefaults.downloadFolder
+    }
+
+    static func friendlyDisplayPath(_ path: String) -> String {
+        let cloudPrefix = cloudStorageURL.path + "/"
+        if path.hasPrefix(cloudPrefix) {
+            let rel = String(path.dropFirst(cloudPrefix.count))
+            return rel.replacingOccurrences(of: "GoogleDrive-", with: "Drive: ")
+        }
+        return (path as NSString).abbreviatingWithTildeInPath
+    }
+}
+
 enum FilePicker {
     static func chooseFile(allowedExtensions: [String], startingAt path: String? = nil) -> String? {
         let panel = NSOpenPanel()

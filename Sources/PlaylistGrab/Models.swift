@@ -7,6 +7,8 @@ enum AppDefaults {
     static let registered: [String: Any] = [
         "maxParallel": 3,
         "downloadFolder": downloadFolder,
+        "saveToGoogleDrive": false,
+        "googleDriveFolder": "",
         "videoFormat": VideoFormatPreference.compatibleMP4.rawValue,
         "videoQuality": VideoQuality.q1080p.rawValue,
         "audioQuality": AudioQuality.best.rawValue,

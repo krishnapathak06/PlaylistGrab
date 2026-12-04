@@ -40,6 +40,7 @@ final class AppState: ObservableObject {
     }
     @Published var entries: [VideoEntry] = []
     @Published var sourceTitle = ""
+    @Published var customPlaylistFolder = ""
     @Published var sourceIsPlaylist = false
     @Published var hasSource = false
     @Published var isFetching = false
@@ -82,6 +83,7 @@ final class AppState: ObservableObject {
             do {
                 let source = try await Fetcher.fetch(link)
                 sourceTitle = source.title
+                customPlaylistFolder = source.isPlaylist ? Fmt.safeName(source.title, fallback: "Playlist") : ""
                 sourceIsPlaylist = source.isPlaylist
                 sourceTotal = source.entries.count
                 entries = source.entries
@@ -148,12 +150,24 @@ final class AppState: ObservableObject {
         }
     }
 
+    var activeBaseFolder: String {
+        let defaults = UserDefaults.standard
+        if defaults.bool(forKey: "saveToGoogleDrive"),
+           let gdrive = defaults.string(forKey: "googleDriveFolder")?.trimmed,
+           !gdrive.isEmpty {
+            return gdrive
+        }
+        return defaults.string(forKey: "downloadFolder") ?? AppDefaults.downloadFolder
+    }
+
     /// Resolves the final destination folder, handling cases where the user directly selected the playlist folder.
     func resolvedDestination(forFolder folder: String? = nil) -> URL {
-        let basePath = folder ?? (UserDefaults.standard.string(forKey: "downloadFolder") ?? AppDefaults.downloadFolder)
+        let basePath = folder ?? activeBaseFolder
         let baseURL = URL(fileURLWithPath: basePath, isDirectory: true)
-        guard sourceIsPlaylist, !sourceTitle.isEmpty else { return baseURL }
-        let playlistFolderName = Fmt.safeName(sourceTitle, fallback: "Playlist")
+        guard sourceIsPlaylist else { return baseURL }
+        let rawFolder = customPlaylistFolder.trimmed.isEmpty ? sourceTitle : customPlaylistFolder
+        guard !rawFolder.isEmpty else { return baseURL }
+        let playlistFolderName = Fmt.safeName(rawFolder, fallback: "Playlist")
         if baseURL.lastPathComponent.caseInsensitiveCompare(playlistFolderName) == .orderedSame {
             return baseURL
         }
@@ -198,8 +212,7 @@ final class AppState: ObservableObject {
         guard !chosen.isEmpty else { return }
 
         let defaults = UserDefaults.standard
-        let folder = defaults.string(forKey: "downloadFolder") ?? AppDefaults.downloadFolder
-        let directory = resolvedDestination(forFolder: folder)
+        let directory = resolvedDestination(forFolder: activeBaseFolder)
 
         let width = max(2, String(sourceTotal).count)
         let wantsSubtitles = mode == .video && defaults.bool(forKey: "subsEnabled")

@@ -31,6 +31,8 @@ struct SettingsView: View {
     // General Settings
     @AppStorage("maxParallel") private var maxParallel = 3
     @AppStorage("downloadFolder") private var downloadFolder = AppDefaults.downloadFolder
+    @AppStorage("saveToGoogleDrive") private var saveToGoogleDrive = false
+    @AppStorage("googleDriveFolder") private var googleDriveFolder = ""
     @AppStorage("videoFormat") private var videoFormat = VideoFormatPreference.compatibleMP4.rawValue
     @AppStorage("videoQuality") private var defaultVideoQuality = VideoQuality.q1080p.rawValue
     @AppStorage("audioQuality") private var defaultAudioQuality = AudioQuality.best.rawValue
@@ -125,7 +127,83 @@ struct SettingsView: View {
                 .background(Color(nsColor: .controlBackgroundColor).opacity(0.8))
                 .clipShape(RoundedRectangle(cornerRadius: 8))
                 .overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(Theme.cardBorder, lineWidth: 1))
+                .opacity(saveToGoogleDrive ? 0.5 : 1.0)
             }
+
+            // Google Drive Destination (Opt-in)
+            VStack(alignment: .leading, spacing: 8) {
+                HStack {
+                    Image(systemName: "externaldrive.fill.badge.icloud")
+                        .foregroundStyle(.green)
+                    Text("Google Drive Destination")
+                        .font(.system(size: 13, weight: .semibold))
+                    Spacer()
+                    Toggle("", isOn: $saveToGoogleDrive)
+                        .labelsHidden()
+                        .toggleStyle(.switch)
+                        .controlSize(.small)
+                }
+
+                Text("When enabled, downloads are saved directly into a chosen folder inside Google Drive instead of your local Downloads folder. Each playlist still gets its own subfolder.")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+
+                if saveToGoogleDrive {
+                    let accounts = GoogleDriveHelper.detectAccounts()
+
+                    VStack(alignment: .leading, spacing: 8) {
+                        HStack {
+                            Image(systemName: "icloud.fill")
+                                .foregroundStyle(.blue)
+                            Text(googleDriveFolder.isEmpty
+                                 ? "No Google Drive folder selected"
+                                 : GoogleDriveHelper.friendlyDisplayPath(googleDriveFolder))
+                                .font(.system(size: 12))
+                                .foregroundStyle(googleDriveFolder.isEmpty ? .orange : .primary)
+                                .lineLimit(1)
+                                .truncationMode(.middle)
+                            Spacer()
+                            Button("Choose Drive Folder…") {
+                                let start = GoogleDriveHelper.defaultPickerStartPath(currentPath: googleDriveFolder)
+                                if let chosen = FolderPicker.choose(startingAt: start) {
+                                    googleDriveFolder = chosen
+                                }
+                            }
+                            .controlSize(.small)
+                        }
+
+                        if !accounts.isEmpty {
+                            HStack(spacing: 6) {
+                                Text("Detected:")
+                                    .font(.caption2)
+                                    .foregroundStyle(.secondary)
+                                ForEach(accounts) { account in
+                                    Button(account.email) {
+                                        if let chosen = FolderPicker.choose(startingAt: account.preferredStartURL.path) {
+                                            googleDriveFolder = chosen
+                                        }
+                                    }
+                                    .font(.caption2)
+                                    .buttonStyle(.bordered)
+                                    .controlSize(.mini)
+                                }
+                            }
+                        } else if googleDriveFolder.isEmpty {
+                            Text("Tip: Make sure Google Drive for Desktop is running, or click Choose Drive Folder… to browse ~/Library/CloudStorage.")
+                                .font(.caption2)
+                                .foregroundStyle(.secondary)
+                        }
+                    }
+                    .padding(10)
+                    .background(Color(nsColor: .controlBackgroundColor).opacity(0.6))
+                    .clipShape(RoundedRectangle(cornerRadius: 8))
+                    .overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(Color.green.opacity(0.25), lineWidth: 1))
+                }
+            }
+            .padding(10)
+            .background(Color(nsColor: .controlBackgroundColor).opacity(0.45))
+            .clipShape(RoundedRectangle(cornerRadius: 10))
+            .overlay(RoundedRectangle(cornerRadius: 10).strokeBorder(Theme.cardBorder, lineWidth: 1))
 
             // Parallel downloads
             VStack(alignment: .leading, spacing: 6) {

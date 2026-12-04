@@ -5,6 +5,8 @@ struct NewDownloadView: View {
     @EnvironmentObject var state: AppState
 
     @AppStorage("downloadFolder") private var downloadFolder = AppDefaults.downloadFolder
+    @AppStorage("saveToGoogleDrive") private var saveToGoogleDrive = false
+    @AppStorage("googleDriveFolder") private var googleDriveFolder = ""
     @AppStorage("subsEnabled") private var subsEnabled = false
     @AppStorage("subLang") private var subLang = "en"
     @AppStorage("cookieSource") private var cookieSource = CookieSourceType.browser.rawValue
@@ -30,10 +32,19 @@ struct NewDownloadView: View {
         }
         .navigationTitle("New Download")
         .onAppear {
-            state.checkExistingDownloads(in: downloadFolder)
+            state.checkExistingDownloads(in: state.activeBaseFolder)
         }
-        .onChange(of: downloadFolder) { newFolder in
-            state.checkExistingDownloads(in: newFolder)
+        .onChange(of: downloadFolder) { _ in
+            state.checkExistingDownloads(in: state.activeBaseFolder)
+        }
+        .onChange(of: saveToGoogleDrive) { _ in
+            state.checkExistingDownloads(in: state.activeBaseFolder)
+        }
+        .onChange(of: googleDriveFolder) { _ in
+            state.checkExistingDownloads(in: state.activeBaseFolder)
+        }
+        .onChange(of: state.customPlaylistFolder) { _ in
+            state.checkExistingDownloads(in: state.activeBaseFolder)
         }
     }
 
@@ -234,22 +245,30 @@ struct NewDownloadView: View {
 
                 // Destination Folder Bar
                 HStack(spacing: 6) {
-                    Image(systemName: "folder.fill")
+                    let usingDrive = saveToGoogleDrive && !googleDriveFolder.trimmed.isEmpty
+                    Image(systemName: usingDrive ? "icloud.fill" : "folder.fill")
                         .font(.system(size: 12))
-                        .foregroundStyle(Color.blue)
+                        .foregroundStyle(usingDrive ? Color.green : Color.blue)
+                    let base = state.activeBaseFolder
                     let resolved = state.hasSource && state.sourceIsPlaylist
-                        ? state.resolvedDestination(forFolder: downloadFolder).path
-                        : downloadFolder
-                    Text(displayPath(resolved))
+                        ? state.resolvedDestination(forFolder: base).path
+                        : base
+                    Text(usingDrive ? GoogleDriveHelper.friendlyDisplayPath(resolved) : displayPath(resolved))
                         .font(.system(size: 11))
                         .foregroundStyle(.secondary)
                         .lineLimit(1)
                         .truncationMode(.middle)
 
                     Button("Change…") {
-                        if let chosen = FolderPicker.choose(startingAt: downloadFolder) {
+                        if saveToGoogleDrive {
+                            let start = GoogleDriveHelper.defaultPickerStartPath(currentPath: googleDriveFolder)
+                            if let chosen = FolderPicker.choose(startingAt: start) {
+                                googleDriveFolder = chosen
+                                state.checkExistingDownloads(in: state.activeBaseFolder)
+                            }
+                        } else if let chosen = FolderPicker.choose(startingAt: downloadFolder) {
                             downloadFolder = chosen
-                            state.checkExistingDownloads(in: chosen)
+                            state.checkExistingDownloads(in: state.activeBaseFolder)
                         }
                     }
                     .font(.system(size: 11, weight: .medium))
@@ -474,6 +493,24 @@ struct NewDownloadView: View {
                         Text(state.sourceIsPlaylist ? "\(state.entries.count) Videos in Playlist" : "Single Video")
                             .font(.system(size: 11, weight: .semibold))
                             .foregroundStyle(.secondary)
+
+                        if state.sourceIsPlaylist {
+                            HStack(spacing: 4) {
+                                Image(systemName: "folder")
+                                    .font(.system(size: 10))
+                                    .foregroundStyle(.secondary)
+                                TextField("Playlist folder", text: $state.customPlaylistFolder)
+                                    .textFieldStyle(.plain)
+                                    .font(.system(size: 11, weight: .medium))
+                                    .frame(minWidth: 100, maxWidth: 220)
+                            }
+                            .padding(.horizontal, 6)
+                            .padding(.vertical, 2)
+                            .background(Color.primary.opacity(0.05))
+                            .clipShape(RoundedRectangle(cornerRadius: 5))
+                            .overlay(RoundedRectangle(cornerRadius: 5).strokeBorder(Theme.cardBorder, lineWidth: 1))
+                            .help("Subfolder name created for this playlist")
+                        }
 
                         if state.downloadedEntriesCount > 0 {
                             Text("•  \(state.downloadedEntriesCount) already saved")

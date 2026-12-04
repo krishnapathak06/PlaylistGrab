@@ -62,7 +62,15 @@ enum Fetcher {
             guard !list.isEmpty else {
                 throw FetchError.failed("This playlist doesn’t contain any videos that can be listed.")
             }
-            let title = (json["title"] as? String) ?? "Playlist"
+            let rawTitle = ((json["title"] as? String) ?? "Playlist").trimmed
+            let channelName = (
+                (json["channel"] as? String) ??
+                (json["uploader"] as? String) ??
+                (json["playlist_channel"] as? String) ??
+                (json["playlist_uploader"] as? String)
+            )?.trimmed
+            let playlistId = ((json["playlist_id"] as? String) ?? (json["id"] as? String))?.trimmed
+            let title = Self.resolvePlaylistTitle(rawTitle: rawTitle, channel: channelName, id: playlistId)
             return FetchedSource(title: title, isPlaylist: true, entries: list)
         }
 
@@ -78,6 +86,24 @@ enum Fetcher {
             url: url,
             videoId: (id?.isEmpty == false) ? id : nil)
         return FetchedSource(title: title, isPlaylist: false, entries: [entry])
+    }
+
+    private static func resolvePlaylistTitle(rawTitle: String, channel: String?, id: String?) -> String {
+        let genericNames: Set<String> = [
+            "videos", "shorts", "live", "streams", "playlists", "releases", "featured", "playlist", "uploads"
+        ]
+        let lower = rawTitle.lowercased()
+        let isGeneric = rawTitle.isEmpty || genericNames.contains(lower)
+
+        if isGeneric {
+            if let channel, !channel.isEmpty {
+                return rawTitle.isEmpty ? channel : "\(channel) - \(rawTitle)"
+            }
+            if let id, !id.isEmpty {
+                return rawTitle.isEmpty ? "Playlist (\(id))" : "\(rawTitle) (\(id))"
+            }
+        }
+        return rawTitle.isEmpty ? "Playlist" : rawTitle
     }
 
     private static func videoURL(for entry: [String: Any], id: String) -> String {
