@@ -9,6 +9,7 @@ enum AppDefaults {
         "downloadFolder": downloadFolder,
         "saveToGoogleDrive": false,
         "googleDriveFolder": "",
+        "evictLocalAfterDriveUpload": true,
         "videoFormat": VideoFormatPreference.compatibleMP4.rawValue,
         "videoQuality": VideoQuality.q1080p.rawValue,
         "audioQuality": AudioQuality.best.rawValue,

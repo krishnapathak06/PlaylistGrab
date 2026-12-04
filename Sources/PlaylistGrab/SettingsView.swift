@@ -33,6 +33,7 @@ struct SettingsView: View {
     @AppStorage("downloadFolder") private var downloadFolder = AppDefaults.downloadFolder
     @AppStorage("saveToGoogleDrive") private var saveToGoogleDrive = false
     @AppStorage("googleDriveFolder") private var googleDriveFolder = ""
+    @AppStorage("evictLocalAfterDriveUpload") private var evictLocalAfterDriveUpload = true
     @AppStorage("videoFormat") private var videoFormat = VideoFormatPreference.compatibleMP4.rawValue
     @AppStorage("videoQuality") private var defaultVideoQuality = VideoQuality.q1080p.rawValue
     @AppStorage("audioQuality") private var defaultAudioQuality = AudioQuality.best.rawValue
@@ -193,6 +194,15 @@ struct SettingsView: View {
                                 .font(.caption2)
                                 .foregroundStyle(.secondary)
                         }
+
+                        Divider()
+                            .opacity(0.5)
+
+                        Toggle("Free local disk space after Drive upload (0 KB)", isOn: $evictLocalAfterDriveUpload)
+                            .font(.system(size: 12))
+                        Text("As soon as each individual video finishes uploading to Google Drive, its local copy is evicted so it takes 0 KB on your Mac (requires Google Drive in Stream files mode).")
+                            .font(.caption2)
+                            .foregroundStyle(.secondary)
                     }
                     .padding(10)
                     .background(Color(nsColor: .controlBackgroundColor).opacity(0.6))

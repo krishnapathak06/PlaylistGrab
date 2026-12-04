@@ -28,6 +28,7 @@ final class DownloadJob: ObservableObject, Identifiable {
     private var cancelRequested = false
     private var lastError: String?
     private var runner = DownloadRunner()
+    private var evictionTask: Task<Void, Never>?
 
     init(entry: VideoEntry,
          mode: MediaMode,
@@ -53,6 +54,8 @@ final class DownloadJob: ObservableObject, Identifiable {
     // MARK: - Control
 
     func prepareForRun() {
+        evictionTask?.cancel()
+        evictionTask = nil
         runner.reset()
         state = .running
         progress = 0
@@ -78,6 +81,8 @@ final class DownloadJob: ObservableObject, Identifiable {
     }
 
     func resetForRetry() {
+        evictionTask?.cancel()
+        evictionTask = nil
         runner.reset()
         cancelRequested = false
         lastError = nil
@@ -122,10 +127,36 @@ final class DownloadJob: ObservableObject, Identifiable {
         if code == 0 {
             state = .done
             progress = 1
-            statusText = "Done"
             speedText = ""
+            if let path = outputPath,
+               UserDefaults.standard.bool(forKey: "saveToGoogleDrive"),
+               UserDefaults.standard.bool(forKey: "evictLocalAfterDriveUpload"),
+               GoogleDriveHelper.isCloudStoragePath(path) {
+                statusText = "Done · Uploading to Drive…"
+                startDriveEviction(for: URL(fileURLWithPath: path))
+            } else {
+                statusText = "Done"
+            }
         } else {
             fail(lastError ?? "The download failed (yt-dlp exited with code \(code)).")
+        }
+    }
+
+    private func startDriveEviction(for fileURL: URL) {
+        evictionTask?.cancel()
+        evictionTask = Task { [weak self] in
+            let result = await GoogleDriveHelper.waitForUploadAndEvict(fileURL: fileURL)
+            guard let self, self.state == .done else { return }
+            switch result {
+            case .evicted:
+                self.statusText = "Online only (0 KB local)"
+            case .notCloudItem:
+                self.statusText = "Done"
+            case .timedOut:
+                self.statusText = "Done (Drive sync still pending)"
+            case .failed:
+                self.statusText = "Uploaded to Drive (kept local)"
+            }
         }
     }
 

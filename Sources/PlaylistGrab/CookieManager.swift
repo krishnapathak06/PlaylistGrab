@@ -232,6 +232,86 @@ enum GoogleDriveHelper {
         }
         return (path as NSString).abbreviatingWithTildeInPath
     }
+
+    static func isCloudStoragePath(_ path: String) -> Bool {
+        path.hasPrefix(cloudStorageURL.path + "/")
+    }
+
+    enum EvictionResult {
+        case evicted
+        case notCloudItem
+        case timedOut
+        case failed(String)
+    }
+
+    /// Waits for macOS FileProvider (Google Drive) to finish uploading `fileURL`, then evicts its local copy to 0 KB.
+    static func waitForUploadAndEvict(fileURL: URL) async -> EvictionResult {
+        guard isCloudStoragePath(fileURL.path),
+              FileManager.default.fileExists(atPath: fileURL.path) else {
+            return .notCloudItem
+        }
+
+        let keys: Set<URLResourceKey> = [
+            .isUbiquitousItemKey,
+            .ubiquitousItemIsUploadedKey,
+            .ubiquitousItemIsUploadingKey
+        ]
+
+        var nonUbiquitousPolls = 0
+        // Poll up to 30 minutes (900 * 2s) for large videos to finish uploading.
+        for _ in 0..<900 {
+            if Task.isCancelled { return .failed("Cancelled") }
+
+            var url = URL(fileURLWithPath: fileURL.path)
+            url.removeAllCachedResourceValues()
+
+            if let values = try? url.resourceValues(forKeys: keys) {
+                let isUbiquitous = values.isUbiquitousItem ?? false
+                if !isUbiquitous {
+                    nonUbiquitousPolls += 1
+                    if nonUbiquitousPolls > 10 {
+                        return .notCloudItem
+                    }
+                } else {
+                    let isUploaded = values.ubiquitousItemIsUploaded ?? false
+                    let isUploading = values.ubiquitousItemIsUploading ?? false
+                    if isUploaded && !isUploading {
+                        do {
+                            try FileManager.default.evictUbiquitousItem(at: url)
+                            evictMatchingSubtitles(near: url)
+                            return .evicted
+                        } catch {
+                            return .failed(error.localizedDescription)
+                        }
+                    }
+                }
+            }
+
+            try? await Task.sleep(nanoseconds: 2_000_000_000)
+        }
+
+        return .timedOut
+    }
+
+    private static func evictMatchingSubtitles(near videoURL: URL) {
+        let dir = videoURL.deletingLastPathComponent()
+        let base = videoURL.deletingPathExtension().lastPathComponent
+        guard let items = try? FileManager.default.contentsOfDirectory(at: dir, includingPropertiesForKeys: nil) else { return }
+        for item in items {
+            let ext = item.pathExtension.lowercased()
+            guard ext == "srt" || ext == "vtt" else { continue }
+            let name = item.deletingPathExtension().lastPathComponent
+            if name == base || name.hasPrefix(base + ".") {
+                var subURL = URL(fileURLWithPath: item.path)
+                subURL.removeAllCachedResourceValues()
+                if let vals = try? subURL.resourceValues(forKeys: [.ubiquitousItemIsUploadedKey, .ubiquitousItemIsUploadingKey]),
+                   vals.ubiquitousItemIsUploaded == true,
+                   vals.ubiquitousItemIsUploading != true {
+                    try? FileManager.default.evictUbiquitousItem(at: subURL)
+                }
+            }
+        }
+    }
 }
 
 enum FilePicker {
