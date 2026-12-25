@@ -26,6 +26,7 @@ enum AppDefaults {
 enum MediaMode: String, CaseIterable, Identifiable {
     case video = "Video"
     case audio = "Audio (MP3)"
+    case subtitles = "Subtitles"
 
     var id: String { rawValue }
 }

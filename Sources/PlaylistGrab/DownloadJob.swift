@@ -125,6 +125,12 @@ final class DownloadJob: ObservableObject, Identifiable {
             return
         }
         if code == 0 {
+            if mode == .subtitles, let path = outputPath, path.hasSuffix(".vtt") {
+                let srtPath = String(path.dropLast(4)) + ".srt"
+                if FileManager.default.fileExists(atPath: srtPath) {
+                    outputPath = srtPath
+                }
+            }
             state = .done
             progress = 1
             speedText = ""
@@ -198,6 +204,9 @@ final class DownloadJob: ObservableObject, Identifiable {
         switch mode {
         case .audio:
             args += ["-f", "bestaudio/best", "-x", "--audio-format", "mp3", "--audio-quality", audioQuality.rawValue]
+        case .subtitles:
+            let lang = subtitleLanguage ?? "en"
+            args += ["--skip-download", "--write-subs", "--write-auto-subs", "--sub-langs", lang, "--convert-subs", "srt"]
         case .video:
             if let maxH = videoQuality.maxHeight {
                 switch formatPreference {
@@ -251,7 +260,7 @@ final class DownloadJob: ObservableObject, Identifiable {
             lastError = message
         }
 
-        if let path = Self.extractPath(from: line) {
+        if let path = Self.extractPath(from: line, mode: mode) {
             outputPath = path
         }
 
@@ -311,17 +320,20 @@ final class DownloadJob: ObservableObject, Identifiable {
         }
     }
 
-    private static func extractPath(from line: String) -> String? {
+    private static func extractPath(from line: String, mode: MediaMode) -> String? {
         if line.hasPrefix("[Merger] Merging formats into \""),
            let first = line.firstIndex(of: "\""),
            let last = line.lastIndex(of: "\""),
            first < last {
             return String(line[line.index(after: first)..<last])
         }
+        if mode == .subtitles, line.hasPrefix("[info] Writing video subtitles to: ") {
+            return String(line.dropFirst("[info] Writing video subtitles to: ".count)).trimmed
+        }
         for prefix in ["[ExtractAudio] Destination: ", "[download] Destination: "] {
             if line.hasPrefix(prefix) {
                 let path = String(line.dropFirst(prefix.count))
-                if path.hasSuffix(".vtt") || path.hasSuffix(".srt") { return nil }
+                if mode != .subtitles && (path.hasSuffix(".vtt") || path.hasSuffix(".srt")) { return nil }
                 return path
             }
         }

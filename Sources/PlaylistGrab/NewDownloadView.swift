@@ -46,6 +46,9 @@ struct NewDownloadView: View {
         .onChange(of: state.customPlaylistFolder) { _ in
             state.checkExistingDownloads(in: state.activeBaseFolder)
         }
+        .onChange(of: state.mode) { _ in
+            state.checkExistingDownloads(in: state.activeBaseFolder)
+        }
     }
 
     // MARK: - Hero Top Card
@@ -146,12 +149,13 @@ struct NewDownloadView: View {
                 HStack(spacing: 2) {
                     modeButton(title: "Video", icon: "film", mode: .video)
                     modeButton(title: "Audio (MP3)", icon: "waveform", mode: .audio)
+                    modeButton(title: "Subtitles", icon: "captions.bubble", mode: .subtitles)
                 }
                 .padding(3)
                 .background(Color.primary.opacity(0.05))
                 .clipShape(RoundedRectangle(cornerRadius: 8))
 
-                // Quality Selector (Video resolution or Audio bitrate)
+                // Quality Selector (Video resolution, Audio bitrate, or Subtitle language)
                 if state.mode == .video {
                     HStack(spacing: 5) {
                         Image(systemName: "sparkles.tv")
@@ -172,7 +176,7 @@ struct NewDownloadView: View {
                     .clipShape(RoundedRectangle(cornerRadius: 8))
                     .overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(Theme.cardBorder, lineWidth: 1))
                     .help("Download quality for all video files")
-                } else {
+                } else if state.mode == .audio {
                     HStack(spacing: 5) {
                         Image(systemName: "waveform")
                             .font(.system(size: 11, weight: .semibold))
@@ -192,6 +196,34 @@ struct NewDownloadView: View {
                     .clipShape(RoundedRectangle(cornerRadius: 8))
                     .overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(Theme.cardBorder, lineWidth: 1))
                     .help("Audio bitrate for extracted MP3s")
+                } else {
+                    HStack(spacing: 6) {
+                        Image(systemName: "captions.bubble.fill")
+                            .font(.system(size: 11, weight: .semibold))
+                            .foregroundStyle(Color.teal)
+                        Picker("Language", selection: $subLang) {
+                            ForEach(SubtitleLanguage.all) { lang in
+                                Text(lang.name).tag(lang.code)
+                            }
+                        }
+                        .labelsHidden()
+                        .controlSize(.small)
+                        .frame(width: 140)
+
+                        Text("SRT")
+                            .font(.system(size: 10, weight: .bold, design: .monospaced))
+                            .foregroundStyle(.teal)
+                            .padding(.horizontal, 5)
+                            .padding(.vertical, 2)
+                            .background(Color.teal.opacity(0.12))
+                            .clipShape(RoundedRectangle(cornerRadius: 4))
+                    }
+                    .padding(.horizontal, 8)
+                    .padding(.vertical, 4)
+                    .background(Color.primary.opacity(0.04))
+                    .clipShape(RoundedRectangle(cornerRadius: 8))
+                    .overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(Theme.cardBorder, lineWidth: 1))
+                    .help("Download subtitles only (.srt) without video or audio")
                 }
 
                 // Subtitle toggle & picker (video only)
@@ -736,9 +768,9 @@ struct NewDownloadView: View {
                     Text("•")
                         .foregroundStyle(.tertiary)
 
-                    Text(state.mode == .video ? state.videoQuality.displayName : state.audioQuality.displayName)
+                    Text(selectedModeSummary)
                         .font(.system(size: 11, weight: .semibold))
-                        .foregroundStyle(Theme.primaryAccent)
+                        .foregroundStyle(state.mode == .subtitles ? Color.teal : Theme.primaryAccent)
                 }
 
                 if state.downloadedEntriesCount > 0 {
@@ -788,12 +820,30 @@ struct NewDownloadView: View {
         )
     }
 
+    private var selectedModeSummary: String {
+        switch state.mode {
+        case .video:
+            return state.videoQuality.displayName
+        case .audio:
+            return state.audioQuality.displayName
+        case .subtitles:
+            let langName = SubtitleLanguage.all.first(where: { $0.code == subLang })?.name ?? subLang
+            return "Subtitles Only · \(langName) (SRT)"
+        }
+    }
+
     private var downloadButtonTitle: String {
         if state.downloadedEntriesCount > 0 && state.selectedCount == state.missingEntriesCount {
             return "Download \(state.selectedCount) Missing"
         }
-        if state.entries.count == 1 { return "Download Video" }
-        return "Download \(state.selectedCount) Videos"
+        switch state.mode {
+        case .subtitles:
+            return state.entries.count == 1 ? "Download Subtitles" : "Download \(state.selectedCount) Subtitles"
+        case .audio:
+            return state.entries.count == 1 ? "Download MP3" : "Download \(state.selectedCount) MP3s"
+        case .video:
+            return state.entries.count == 1 ? "Download Video" : "Download \(state.selectedCount) Videos"
+        }
     }
 
     private func displayPath(_ path: String) -> String {

@@ -186,7 +186,9 @@ final class AppState: ObservableObject {
         }
 
         let files = (try? FileManager.default.contentsOfDirectory(atPath: dest.path)) ?? []
-        let validExtensions: Set<String> = ["mp4", "mkv", "webm", "mp3", "m4a", "opus", "flac", "wav", "aac", "mov"]
+        let validExtensions: Set<String> = mode == .subtitles
+            ? ["srt", "vtt", "ass", "lrc"]
+            : ["mp4", "mkv", "webm", "mp3", "m4a", "opus", "flac", "wav", "aac", "mov"]
         let mediaFiles = files.filter { file in
             guard !file.hasPrefix(".") else { return false }
             guard !file.hasSuffix(".part") && !file.hasSuffix(".ytdl") && !file.hasSuffix(".temp") else { return false }
@@ -215,7 +217,7 @@ final class AppState: ObservableObject {
         let directory = resolvedDestination(forFolder: activeBaseFolder)
 
         let width = max(2, String(sourceTotal).count)
-        let wantsSubtitles = mode == .video && defaults.bool(forKey: "subsEnabled")
+        let wantsSubtitles = (mode == .subtitles) || (mode == .video && defaults.bool(forKey: "subsEnabled"))
         let language = defaults.string(forKey: "subLang") ?? "en"
         let preference = VideoFormatPreference(rawValue: defaults.string(forKey: "videoFormat") ?? "") ?? .compatibleMP4
 

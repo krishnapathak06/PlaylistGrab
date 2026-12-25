@@ -391,26 +391,39 @@ struct JobCard: View {
     }
 
     private var mediaIconBadge: some View {
-        ZStack {
+        let badgeColor: Color = switch job.mode {
+        case .audio: Theme.primaryAccent
+        case .subtitles: .teal
+        case .video: .blue
+        }
+        let badgeFill: LinearGradient = switch job.mode {
+        case .audio: Theme.accentGradient
+        case .subtitles: Theme.emeraldGradient
+        case .video: Theme.accentBlueGradient
+        }
+        let badgeIcon: String = switch job.mode {
+        case .audio: "waveform"
+        case .subtitles: "captions.bubble.fill"
+        case .video: "film.fill"
+        }
+        let badgeLabel: String = switch job.mode {
+        case .audio: job.audioQuality.shortLabel
+        case .subtitles: "SRT"
+        case .video: job.videoQuality.shortLabel
+        }
+
+        return ZStack {
             RoundedRectangle(cornerRadius: 8)
-                .fill(
-                    job.mode == .audio
-                        ? Theme.accentGradient.opacity(0.15)
-                        : Theme.accentBlueGradient.opacity(0.15)
-                )
+                .fill(badgeFill.opacity(0.15))
                 .frame(width: 38, height: 38)
 
             VStack(spacing: 1) {
-                Image(systemName: job.mode == .audio ? "waveform" : "film.fill")
+                Image(systemName: badgeIcon)
                     .font(.system(size: 13))
-                    .foregroundStyle(
-                        job.mode == .audio
-                            ? Theme.primaryAccent
-                            : Color.blue
-                    )
-                Text(job.mode == .audio ? job.audioQuality.shortLabel : job.videoQuality.shortLabel)
+                    .foregroundStyle(badgeColor)
+                Text(badgeLabel)
                     .font(.system(size: 8, weight: .bold, design: .monospaced))
-                    .foregroundStyle(job.mode == .audio ? Theme.primaryAccent : Color.blue)
+                    .foregroundStyle(badgeColor)
             }
         }
     }
