@@ -6,9 +6,6 @@ use tauri::{AppHandle, Manager};
 use tokio::process::Command;
 
 #[cfg(target_os = "windows")]
-use std::os::windows::process::CommandExt;
-
-#[cfg(target_os = "windows")]
 pub const CREATE_NO_WINDOW: u32 = 0x08000000;
 
 pub fn configure_no_window(cmd: &mut Command) {

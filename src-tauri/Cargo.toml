@@ -21,6 +21,6 @@ tauri-plugin-dialog = "2"
 tauri-plugin-shell = "2"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
-tokio = { version = "1", features = ["process", "sync", "time", "rt-multi-thread", "fs", "io-util"] }
+tokio = { version = "1", features = ["macros", "process", "sync", "time", "rt-multi-thread", "fs", "io-util"] }
 dirs = "5"
 uuid = { version = "1", features = ["v4"] }
