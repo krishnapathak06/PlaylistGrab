@@ -28,15 +28,6 @@ pub fn safe_name(s: &str, fallback: &str) -> String {
     }
 }
 
-pub fn zero_pad(n: usize, width: usize) -> String {
-    let s = n.to_string();
-    if s.len() >= width {
-        s
-    } else {
-        format!("{}{}", "0".repeat(width - s.len()), s)
-    }
-}
-
 pub fn resolve_destination(base_folder: &str, playlist_folder: &str, is_playlist: bool) -> PathBuf {
     let base = PathBuf::from(base_folder);
     if !is_playlist || playlist_folder.trim().is_empty() {
@@ -58,10 +49,22 @@ fn normalize(s: &str) -> String {
         .collect()
 }
 
+fn strip_index_prefix(s: &str) -> &str {
+    let bytes = s.as_bytes();
+    let mut i = 0;
+    while i < bytes.len() && bytes[i].is_ascii_digit() {
+        i += 1;
+    }
+    if i > 0 && i + 3 <= bytes.len() && &bytes[i..i + 3] == b" - " {
+        return &s[i + 3..];
+    }
+    s
+}
+
 pub fn check_existing_entries(
     directory: &Path,
     entries: &[VideoEntry],
-    is_playlist: bool,
+    _is_playlist: bool,
     subtitles_only: bool,
 ) -> Vec<usize> {
     if !directory.exists() {
@@ -102,27 +105,28 @@ pub fn check_existing_entries(
         }
     }
 
-    let width = std::cmp::max(2, entries.len().to_string().len());
     let mut downloaded_indices = Vec::new();
 
     for entry in entries {
-        let prefix_pad = format!("{} - ", zero_pad(entry.index, width));
-        let prefix_simple = format!("{} - ", entry.index);
         let clean_title = normalize(&entry.title);
 
         let found = media_bases.iter().any(|base_name| {
-            if is_playlist && (base_name.starts_with(&prefix_pad) || base_name.starts_with(&prefix_simple)) {
-                return true;
-            }
-            let clean_file = normalize(base_name);
-            if !clean_title.is_empty()
-                && !clean_file.is_empty()
-                && (clean_file.contains(&clean_title) || clean_title.contains(&clean_file))
-            {
-                return true;
-            }
+            // 1. Match by actual YouTube video ID if present in filename
             if let Some(vid) = &entry.video_id {
                 if !vid.is_empty() && base_name.contains(vid) {
+                    return true;
+                }
+            }
+            // 2. Match by normalized title (ignoring any leading "01 - " prefix)
+            let clean_file = normalize(strip_index_prefix(base_name));
+            if !clean_title.is_empty() && !clean_file.is_empty() {
+                if clean_file == clean_title {
+                    return true;
+                }
+                if clean_title.len() >= 8
+                    && clean_file.len() >= 8
+                    && (clean_file.contains(&clean_title) || clean_title.contains(&clean_file))
+                {
                     return true;
                 }
             }

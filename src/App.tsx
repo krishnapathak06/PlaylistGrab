@@ -421,9 +421,19 @@ export const App: React.FC = () => {
       setFetchError(results[0]?.error ?? "Unable to read any of the provided links.");
       setHasSource(false);
     } else {
-      setGroups(results);
+      // Ensure every playlist in the batch gets a unique subfolder name
+      const usedFolders = new Map<string, number>();
+      const deduped = results.map((g) => {
+        if (!g.isPlaylist || !g.folderName) return g;
+        const key = g.folderName.toLowerCase();
+        const count = (usedFolders.get(key) ?? 0) + 1;
+        usedFolders.set(key, count);
+        if (count === 1) return g;
+        return { ...g, folderName: `${g.folderName} (${count})` };
+      });
+      setGroups(deduped);
       setHasSource(true);
-      await refreshExisting(activeBaseFolder, mode, true, false, "", [], results);
+      await refreshExisting(activeBaseFolder, mode, true, false, "", [], deduped);
     }
     setFetchProgressText("");
     setIsFetching(false);

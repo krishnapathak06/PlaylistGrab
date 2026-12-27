@@ -159,6 +159,10 @@ fn resolve_playlist_title(raw_title: &str, channel: Option<&str>, id: Option<&st
             | "featured"
             | "playlist"
             | "uploads"
+            | "untitled"
+            | "untitled list"
+            | "watch videos"
+            | "watch_videos"
     );
 
     if generic {
