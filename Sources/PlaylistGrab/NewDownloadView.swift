@@ -62,7 +62,7 @@ struct NewDownloadView: View {
                     .foregroundStyle(Theme.primaryAccent)
                     .padding(.leading, 6)
 
-                TextField("Paste YouTube video, playlist, or album link…", text: $state.urlText)
+                TextField("Paste link(s) separated by commas, or import a CSV…", text: $state.urlText)
                     .textFieldStyle(.plain)
                     .font(.system(size: 13, weight: .regular))
                     .onSubmit { state.fetch() }
@@ -96,6 +96,24 @@ struct NewDownloadView: View {
                 }
                 .buttonStyle(.plain)
                 .help("Paste from clipboard")
+
+                Button {
+                    importCSV()
+                } label: {
+                    HStack(spacing: 4) {
+                        Image(systemName: "doc.text")
+                            .font(.system(size: 11))
+                        Text("CSV")
+                            .font(.system(size: 11, weight: .medium))
+                    }
+                    .padding(.horizontal, 8)
+                    .padding(.vertical, 5)
+                    .background(Color.primary.opacity(0.06))
+                    .clipShape(RoundedRectangle(cornerRadius: 6))
+                }
+                .buttonStyle(.plain)
+                .disabled(state.isFetching)
+                .help("Import a .csv or .txt file of video or playlist links")
 
                 Button {
                     state.fetch()
@@ -349,9 +367,9 @@ struct NewDownloadView: View {
                 ProgressView()
                     .controlSize(.large)
                 VStack(spacing: 4) {
-                    Text("Inspecting Media…")
+                    Text(state.fetchProgressText.isEmpty ? "Inspecting Media…" : state.fetchProgressText)
                         .font(.headline)
-                    Text("Fetching track titles, durations, and formats.")
+                    Text("Fetching track titles, durations, and playlist details.")
                         .font(.subheadline)
                         .foregroundStyle(.secondary)
                 }
@@ -361,6 +379,8 @@ struct NewDownloadView: View {
             errorView(error: error)
         } else if !state.hasSource {
             welcomeEmptyState
+        } else if state.isBatchMode {
+            batchListArea
         } else {
             fetchedListArea
         }
@@ -762,7 +782,7 @@ struct NewDownloadView: View {
         HStack(spacing: 16) {
             VStack(alignment: .leading, spacing: 2) {
                 HStack(spacing: 6) {
-                    Text("\(state.selectedCount) of \(state.entries.count) Selected")
+                    Text("\(state.selectedCount) of \(state.totalEntriesCount) Selected")
                         .font(.system(size: 13, weight: .semibold))
 
                     Text("•")
@@ -836,14 +856,129 @@ struct NewDownloadView: View {
         if state.downloadedEntriesCount > 0 && state.selectedCount == state.missingEntriesCount {
             return "Download \(state.selectedCount) Missing"
         }
+        let isSingle = !state.isBatchMode && state.entries.count == 1
         switch state.mode {
         case .subtitles:
-            return state.entries.count == 1 ? "Download Subtitles" : "Download \(state.selectedCount) Subtitles"
+            return isSingle ? "Download Subtitles" : "Download \(state.selectedCount) Subtitles"
         case .audio:
-            return state.entries.count == 1 ? "Download MP3" : "Download \(state.selectedCount) MP3s"
+            return isSingle ? "Download MP3" : "Download \(state.selectedCount) MP3s"
         case .video:
-            return state.entries.count == 1 ? "Download Video" : "Download \(state.selectedCount) Videos"
+            return isSingle ? "Download Video" : "Download \(state.selectedCount) Videos"
         }
+    }
+
+    private func importCSV() {
+        guard let path = FilePicker.chooseFile(allowedExtensions: ["csv", "txt"]) else { return }
+        let fileURL = URL(fileURLWithPath: path)
+        do {
+            let items = try BatchURLParser.parseCSV(at: fileURL)
+            guard !items.isEmpty else {
+                state.fetchError = "No valid http/https links were found in \(fileURL.lastPathComponent)."
+                return
+            }
+            state.urlText = items.count <= 3
+                ? items.map(\.url).joined(separator: ", ")
+                : "CSV: \(fileURL.lastPathComponent) (\(items.count) links)"
+            state.fetchBatch(items)
+        } catch {
+            state.fetchError = "Could not read CSV file: \(error.localizedDescription)"
+        }
+    }
+
+    private var batchListArea: some View {
+        VStack(spacing: 0) {
+            // Batch Header
+            HStack(spacing: 12) {
+                VStack(alignment: .leading, spacing: 3) {
+                    Text("\(state.groups.count) Sources Loaded")
+                        .font(.system(size: 14, weight: .bold))
+                        .lineLimit(1)
+
+                    HStack(spacing: 8) {
+                        Text("\(state.totalEntriesCount) Total Items")
+                            .font(.system(size: 11, weight: .semibold))
+                            .foregroundStyle(.secondary)
+
+                        if state.downloadedEntriesCount > 0 {
+                            Text("•  \(state.downloadedEntriesCount) already saved")
+                                .font(.system(size: 11, weight: .medium))
+                                .foregroundStyle(.green)
+                        }
+                    }
+                }
+
+                Spacer()
+
+                HStack(spacing: 6) {
+                    Image(systemName: "magnifyingglass")
+                        .font(.system(size: 11))
+                        .foregroundStyle(.secondary)
+                    TextField("Filter playlists or titles…", text: $filterQuery)
+                        .textFieldStyle(.plain)
+                        .font(.system(size: 11))
+                        .frame(width: 150)
+                }
+                .padding(.horizontal, 8)
+                .padding(.vertical, 5)
+                .background(Color.primary.opacity(0.04))
+                .clipShape(RoundedRectangle(cornerRadius: 6))
+                .overlay(RoundedRectangle(cornerRadius: 6).strokeBorder(Theme.cardBorder, lineWidth: 1))
+
+                HStack(spacing: 6) {
+                    if state.downloadedEntriesCount > 0 {
+                        Button("Select Missing") { state.selectMissingOnly() }
+                            .buttonStyle(.bordered)
+                            .controlSize(.small)
+                    }
+                    Button("All") { state.setAllSelected(true) }
+                        .buttonStyle(.bordered)
+                        .controlSize(.small)
+                    Button("None") { state.setAllSelected(false) }
+                        .buttonStyle(.bordered)
+                        .controlSize(.small)
+
+                    let anyExpanded = state.groups.contains { $0.isExpanded }
+                    Button(anyExpanded ? "Collapse All" : "Expand All") {
+                        state.setAllGroupsExpanded(!anyExpanded)
+                    }
+                    .buttonStyle(.bordered)
+                    .controlSize(.small)
+                }
+            }
+            .padding(.horizontal, 16)
+            .padding(.vertical, 10)
+            .background(Color(nsColor: .controlBackgroundColor).opacity(0.6))
+
+            Divider()
+                .opacity(0.6)
+
+            ScrollView {
+                LazyVStack(spacing: 10) {
+                    ForEach(state.groups.indices, id: \.self) { gIdx in
+                        if matchesBatchFilter(state.groups[gIdx]) {
+                            BatchGroupCard(
+                                group: $state.groups[gIdx],
+                                filterQuery: filterQuery,
+                                onToggleAll: { selected in
+                                    state.setGroupSelected(gIdx, selected: selected)
+                                },
+                                onFolderChanged: {
+                                    state.checkExistingDownloads(in: state.activeBaseFolder)
+                                }
+                            )
+                        }
+                    }
+                }
+                .padding(14)
+            }
+        }
+    }
+
+    private func matchesBatchFilter(_ group: SourceGroup) -> Bool {
+        let q = filterQuery.trimmed
+        if q.isEmpty { return true }
+        if group.title.localizedCaseInsensitiveContains(q) { return true }
+        return group.entries.contains { $0.title.localizedCaseInsensitiveContains(q) }
     }
 
     private func displayPath(_ path: String) -> String {
@@ -858,12 +993,17 @@ struct VideoEntryRow: View {
     let index: Int
     @Binding var entry: VideoEntry
     let isPlaylist: Bool
+    var onToggle: (() -> Void)? = nil
 
     @State private var isHovered = false
 
     private func toggleSelection() {
-        let shiftHeld = NSEvent.modifierFlags.contains(.shift)
-        state.toggleEntrySelection(at: index, shiftHeld: shiftHeld)
+        if let onToggle {
+            onToggle()
+        } else {
+            let shiftHeld = NSEvent.modifierFlags.contains(.shift)
+            state.toggleEntrySelection(at: index, shiftHeld: shiftHeld)
+        }
     }
 
     var body: some View {
@@ -943,5 +1083,133 @@ struct VideoEntryRow: View {
         .onHover { hovering in
             isHovered = hovering
         }
+    }
+}
+
+// MARK: - Batch Group Card
+
+struct BatchGroupCard: View {
+    @Binding var group: SourceGroup
+    let filterQuery: String
+    let onToggleAll: (Bool) -> Void
+    let onFolderChanged: () -> Void
+
+    private var allSelected: Bool {
+        !group.entries.isEmpty && group.selectedCount == group.entries.count
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            HStack(spacing: 10) {
+                if group.error == nil {
+                    Button {
+                        onToggleAll(!allSelected)
+                    } label: {
+                        Image(systemName: allSelected ? "checkmark.circle.fill" : (group.selectedCount > 0 ? "minus.circle.fill" : "circle"))
+                            .font(.system(size: 16, weight: .semibold))
+                            .foregroundStyle(group.selectedCount > 0 ? Theme.primaryAccent : .secondary)
+                    }
+                    .buttonStyle(.plain)
+                } else {
+                    Image(systemName: "exclamationmark.triangle.fill")
+                        .font(.system(size: 15))
+                        .foregroundStyle(.orange)
+                }
+
+                VStack(alignment: .leading, spacing: 3) {
+                    Text(group.title)
+                        .font(.system(size: 13, weight: .semibold))
+                        .lineLimit(1)
+
+                    if let error = group.error {
+                        Text(error)
+                            .font(.system(size: 11))
+                            .foregroundStyle(.red)
+                            .lineLimit(2)
+                    } else {
+                        HStack(spacing: 8) {
+                            Text("\(group.selectedCount)/\(group.entries.count) selected")
+                                .font(.system(size: 11))
+                                .foregroundStyle(.secondary)
+
+                            if group.isPlaylist {
+                                HStack(spacing: 4) {
+                                    Image(systemName: "folder")
+                                        .font(.system(size: 9))
+                                        .foregroundStyle(.secondary)
+                                    TextField("Folder", text: $group.folderName)
+                                        .textFieldStyle(.plain)
+                                        .font(.system(size: 10, weight: .medium))
+                                        .frame(minWidth: 80, maxWidth: 180)
+                                        .onChange(of: group.folderName) { _ in
+                                            onFolderChanged()
+                                        }
+                                }
+                                .padding(.horizontal, 6)
+                                .padding(.vertical, 2)
+                                .background(Color.primary.opacity(0.05))
+                                .clipShape(RoundedRectangle(cornerRadius: 4))
+                            }
+
+                            if group.downloadedCount > 0 {
+                                Text("•  \(group.downloadedCount) saved")
+                                    .font(.system(size: 11, weight: .medium))
+                                    .foregroundStyle(.green)
+                            }
+                        }
+                    }
+                }
+
+                Spacer()
+
+                if group.error == nil {
+                    Button {
+                        withAnimation(.easeInOut(duration: 0.15)) {
+                            group.isExpanded.toggle()
+                        }
+                    } label: {
+                        Image(systemName: group.isExpanded ? "chevron.up" : "chevron.down")
+                            .font(.system(size: 11, weight: .semibold))
+                            .foregroundStyle(.secondary)
+                            .frame(width: 24, height: 24)
+                            .background(Color.primary.opacity(0.05))
+                            .clipShape(Circle())
+                    }
+                    .buttonStyle(.plain)
+                }
+            }
+            .padding(12)
+
+            if group.isExpanded && group.error == nil {
+                Divider()
+                    .opacity(0.5)
+
+                LazyVStack(spacing: 4) {
+                    ForEach(group.entries.indices, id: \.self) { eIdx in
+                        if filterQuery.trimmed.isEmpty
+                            || group.entries[eIdx].title.localizedCaseInsensitiveContains(filterQuery)
+                            || group.title.localizedCaseInsensitiveContains(filterQuery) {
+                            VideoEntryRow(
+                                index: eIdx,
+                                entry: $group.entries[eIdx],
+                                isPlaylist: group.isPlaylist,
+                                onToggle: {
+                                    group.entries[eIdx].isSelected.toggle()
+                                }
+                            )
+                        }
+                    }
+                }
+                .padding(8)
+            }
+        }
+        .background(
+            RoundedRectangle(cornerRadius: 10)
+                .fill(Color(nsColor: .controlBackgroundColor).opacity(0.75))
+        )
+        .overlay(
+            RoundedRectangle(cornerRadius: 10)
+                .strokeBorder(Theme.cardBorder, lineWidth: 1)
+        )
     }
 }
