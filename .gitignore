@@ -2,5 +2,8 @@
 .build/
 .swiftpm/
 dist/
+node_modules/
+src-tauri/target/
+src-tauri/resources/bin/
 *.xcodeproj
 xcuserdata/

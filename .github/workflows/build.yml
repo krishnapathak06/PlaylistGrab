@@ -1,4 +1,4 @@
-name: Build PlaylistGrab
+name: Build PlaylistGrab (macOS & Windows)
 
 on:
   push:
@@ -9,34 +9,128 @@ permissions:
   contents: write
 
 jobs:
-  build:
+  build-macos:
     runs-on: macos-latest
     steps:
       - uses: actions/checkout@v4
 
-      - name: Work out the version
-        id: ver
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - name: Setup Rust
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-apple-darwin
+
+      - name: Download macOS helper binaries (yt-dlp, Deno, ffmpeg, ffprobe)
         run: |
-          if [[ "$GITHUB_REF" == refs/tags/v* ]]; then
-            echo "version=${GITHUB_REF_NAME#v}" >> "$GITHUB_OUTPUT"
-          else
-            echo "version=0.0.0-dev" >> "$GITHUB_OUTPUT"
-          fi
+          set -euo pipefail
+          BINDIR="src-tauri/resources/bin"
+          mkdir -p "$BINDIR"
+          TMP="$(mktemp -d)"
+          trap 'rm -rf "$TMP"' EXIT
 
-      - name: Build the app and DMG
-        env:
-          VERSION: ${{ steps.ver.outputs.version }}
-        run: bash scripts/build_app.sh
+          curl -fL --retry 5 --retry-delay 3 -o "$BINDIR/yt-dlp" \
+            "https://github.com/yt-dlp/yt-dlp/releases/latest/download/yt-dlp_macos"
+          chmod +x "$BINDIR/yt-dlp"
 
-      - name: Upload build artifact
+          curl -fL --retry 5 --retry-delay 3 -o "$TMP/deno.zip" \
+            "https://github.com/denoland/deno/releases/latest/download/deno-aarch64-apple-darwin.zip"
+          unzip -o -q "$TMP/deno.zip" -d "$TMP/deno"
+          cp "$TMP/deno/deno" "$BINDIR/deno"
+          chmod +x "$BINDIR/deno"
+
+          for tool in ffmpeg ffprobe; do
+            primary="https://ffmpeg.martin-riedl.de/redirect/latest/macos/arm64/release/$tool.zip"
+            fallback="https://www.osxexperts.net/${tool}80arm.zip"
+            curl -fL --retry 3 -o "$TMP/$tool.zip" "$primary" || curl -fL --retry 3 -o "$TMP/$tool.zip" "$fallback"
+            mkdir -p "$TMP/$tool"
+            unzip -o -q "$TMP/$tool.zip" -d "$TMP/$tool"
+            found="$(find "$TMP/$tool" -type f -name "$tool" | head -n 1)"
+            cp "$found" "$BINDIR/$tool"
+            chmod +x "$BINDIR/$tool"
+          done
+
+      - name: Install frontend dependencies & build Tauri DMG
+        run: |
+          npm install
+          npx tauri build --target aarch64-apple-darwin --bundles dmg
+
+      - name: Upload macOS DMG artifact
         uses: actions/upload-artifact@v4
         with:
-          name: PlaylistGrab-${{ steps.ver.outputs.version }}-arm64
-          path: dist/*.dmg
+          name: macos-dmg
+          path: src-tauri/target/aarch64-apple-darwin/release/bundle/dmg/*.dmg
 
-      - name: Attach DMG to release
-        if: startsWith(github.ref, 'refs/tags/v')
+  build-windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - name: Setup Rust
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Download Windows helper binaries (yt-dlp, Deno, ffmpeg, ffprobe)
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          $bindir = "src-tauri\resources\bin"
+          New-Item -ItemType Directory -Force -Path $bindir | Out-Null
+          $tmp = Join-Path $env:RUNNER_TEMP "pg_bins"
+          New-Item -ItemType Directory -Force -Path $tmp | Out-Null
+
+          Invoke-WebRequest -Uri "https://github.com/yt-dlp/yt-dlp/releases/latest/download/yt-dlp.exe" -OutFile "$bindir\yt-dlp.exe"
+
+          $denoZip = "$tmp\deno.zip"
+          Invoke-WebRequest -Uri "https://github.com/denoland/deno/releases/latest/download/deno-x86_64-pc-windows-msvc.zip" -OutFile $denoZip
+          Expand-Archive -Path $denoZip -DestinationPath "$tmp\deno" -Force
+          Copy-Item "$tmp\deno\deno.exe" "$bindir\deno.exe" -Force
+
+          $ffZip = "$tmp\ffmpeg.zip"
+          Invoke-WebRequest -Uri "https://www.gyan.dev/ffmpeg/builds/ffmpeg-release-essentials.zip" -OutFile $ffZip
+          Expand-Archive -Path $ffZip -DestinationPath "$tmp\ffmpeg" -Force
+          $ffmpegExe = Get-ChildItem -Path "$tmp\ffmpeg" -Recurse -Filter "ffmpeg.exe" | Select-Object -First 1
+          $ffprobeExe = Get-ChildItem -Path "$tmp\ffmpeg" -Recurse -Filter "ffprobe.exe" | Select-Object -First 1
+          Copy-Item $ffmpegExe.FullName "$bindir\ffmpeg.exe" -Force
+          Copy-Item $ffprobeExe.FullName "$bindir\ffprobe.exe" -Force
+
+      - name: Install frontend dependencies & build Tauri EXE
+        run: |
+          npm install
+          npx tauri build --bundles nsis
+
+      - name: Upload Windows EXE artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: windows-exe
+          path: src-tauri/target/release/bundle/nsis/*.exe
+
+  release:
+    needs: [build-macos, build-windows]
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    steps:
+      - name: Download macOS DMG
+        uses: actions/download-artifact@v4
+        with:
+          name: macos-dmg
+          path: release-assets
+
+      - name: Download Windows EXE
+        uses: actions/download-artifact@v4
+        with:
+          name: windows-exe
+          path: release-assets
+
+      - name: Attach DMG and EXE to GitHub Release
         uses: softprops/action-gh-release@v2
         with:
-          files: dist/*.dmg
+          files: release-assets/*
           generate_release_notes: true
