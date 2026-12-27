@@ -73,11 +73,15 @@ interface NewDownloadViewProps {
   onSelectMissingOnly: () => void;
   onInvertSelection: () => void;
   onApplyRange: (indices: Set<number>, mode: "only" | "add" | "remove") => void;
+  onApplyBatchPlaylistRange: (indices: Set<number>, mode: "only" | "add" | "remove") => void;
+  onApplyGroupVideoRange: (groupIdx: number, indices: Set<number>, mode: "only" | "add" | "remove") => void;
+  onSelectGroupMissing: (groupIdx: number) => void;
+  onInvertGroupSelection: (groupIdx: number) => void;
   onToggleGroupAll: (groupIdx: number, selected: boolean) => void;
   onToggleGroupExpand: (groupIdx: number) => void;
   onSetAllGroupsExpanded: (expanded: boolean) => void;
   onChangeGroupFolder: (groupIdx: number, folder: string) => void;
-  onToggleGroupEntry: (groupIdx: number, entryIdx: number) => void;
+  onToggleGroupEntry: (groupIdx: number, entryIdx: number, shiftHeld: boolean) => void;
   onDownloadSelected: () => void;
   onOpenSettings: (tab: SettingsTab) => void;
 }
@@ -109,6 +113,10 @@ export const NewDownloadView: React.FC<NewDownloadViewProps> = ({
   onSelectMissingOnly,
   onInvertSelection,
   onApplyRange,
+  onApplyBatchPlaylistRange,
+  onApplyGroupVideoRange,
+  onSelectGroupMissing,
+  onInvertGroupSelection,
   onToggleGroupAll,
   onToggleGroupExpand,
   onSetAllGroupsExpanded,
@@ -119,6 +127,8 @@ export const NewDownloadView: React.FC<NewDownloadViewProps> = ({
 }) => {
   const [filterQuery, setFilterQuery] = useState("");
   const [rangeQuery, setRangeQuery] = useState("");
+  const [batchRangeQuery, setBatchRangeQuery] = useState("");
+  const [groupRangeQueries, setGroupRangeQueries] = useState<Record<string, string>>({});
 
   const selectedCount = useMemo(() => {
     if (isBatchMode) return groups.reduce((acc, g) => acc + g.entries.filter((e) => e.isSelected).length, 0);
@@ -514,6 +524,51 @@ export const NewDownloadView: React.FC<NewDownloadViewProps> = ({
             </div>
           </div>
 
+          <div className="range-bar">
+            <span style={{ fontSize: 11, fontWeight: 600, color: "var(--text-secondary)" }}>
+              Playlists Range:
+            </span>
+            <input
+              className="editable-folder"
+              style={{ width: 155 }}
+              placeholder={`e.g. 1-5, 8 (max ${groups.length})`}
+              value={batchRangeQuery}
+              onChange={(e) => setBatchRangeQuery(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === "Enter") {
+                  const set = parseRange(batchRangeQuery, groups.length);
+                  if (set.size > 0) onApplyBatchPlaylistRange(set, "only");
+                }
+              }}
+            />
+            <button
+              className="pill-btn"
+              disabled={parseRange(batchRangeQuery, groups.length).size === 0}
+              onClick={() => onApplyBatchPlaylistRange(parseRange(batchRangeQuery, groups.length), "only")}
+            >
+              Select Only
+            </button>
+            <button
+              className="pill-btn"
+              disabled={parseRange(batchRangeQuery, groups.length).size === 0}
+              onClick={() => onApplyBatchPlaylistRange(parseRange(batchRangeQuery, groups.length), "add")}
+            >
+              + Add
+            </button>
+            <button
+              className="pill-btn"
+              disabled={parseRange(batchRangeQuery, groups.length).size === 0}
+              onClick={() => onApplyBatchPlaylistRange(parseRange(batchRangeQuery, groups.length), "remove")}
+            >
+              − Remove
+            </button>
+            <div style={{ flex: 1 }} />
+            <button className="pill-btn" onClick={onSelectMissingOnly}>Missing</button>
+            <button className="pill-btn" onClick={() => onSetAllSelected(true)}>All</button>
+            <button className="pill-btn" onClick={() => onSetAllSelected(false)}>None</button>
+            <button className="pill-btn" onClick={onInvertSelection}>Invert</button>
+          </div>
+
           <div className="scroll-content">
             {groups.map((group, gIdx) => {
               const q = filterQuery.trim().toLowerCase();
@@ -547,6 +602,20 @@ export const NewDownloadView: React.FC<NewDownloadViewProps> = ({
                     ) : (
                       <ShieldAlert size={16} style={{ color: "var(--amber)" }} />
                     )}
+
+                    <span
+                      className="mono"
+                      style={{
+                        fontSize: 10,
+                        fontWeight: 700,
+                        color: "var(--text-tertiary)",
+                        background: "rgba(128,128,128,0.1)",
+                        padding: "2px 6px",
+                        borderRadius: 5,
+                      }}
+                    >
+                      {String(gIdx + 1).padStart(2, "0")}
+                    </span>
 
                     <div style={{ flex: 1, minWidth: 0 }}>
                       <div style={{ fontWeight: 600, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
@@ -592,6 +661,110 @@ export const NewDownloadView: React.FC<NewDownloadViewProps> = ({
 
                   {group.isExpanded && !group.error && (
                     <div style={{ borderTop: "1px solid var(--border)", padding: 8 }}>
+                      {group.entries.length > 1 && (
+                        <div
+                          className="range-bar"
+                          style={{
+                            borderRadius: 7,
+                            marginBottom: 6,
+                            border: "1px solid var(--border)",
+                            padding: "5px 8px",
+                          }}
+                        >
+                          <span style={{ fontSize: 10, fontWeight: 600, color: "var(--text-secondary)" }}>
+                            Videos:
+                          </span>
+                          <input
+                            className="editable-folder"
+                            style={{ width: 130, fontSize: 10 }}
+                            placeholder={`1-${group.entries.length}, 15`}
+                            value={groupRangeQueries[group.id] ?? ""}
+                            onChange={(e) =>
+                              setGroupRangeQueries((prev) => ({ ...prev, [group.id]: e.target.value }))
+                            }
+                            onKeyDown={(e) => {
+                              if (e.key === "Enter") {
+                                const set = parseRange(groupRangeQueries[group.id] ?? "", group.entries.length);
+                                if (set.size > 0) onApplyGroupVideoRange(gIdx, set, "only");
+                              }
+                            }}
+                          />
+                          <button
+                            className="pill-btn"
+                            style={{ fontSize: 10, padding: "3px 7px" }}
+                            disabled={parseRange(groupRangeQueries[group.id] ?? "", group.entries.length).size === 0}
+                            onClick={() =>
+                              onApplyGroupVideoRange(
+                                gIdx,
+                                parseRange(groupRangeQueries[group.id] ?? "", group.entries.length),
+                                "only"
+                              )
+                            }
+                          >
+                            Only
+                          </button>
+                          <button
+                            className="pill-btn"
+                            style={{ fontSize: 10, padding: "3px 7px" }}
+                            disabled={parseRange(groupRangeQueries[group.id] ?? "", group.entries.length).size === 0}
+                            onClick={() =>
+                              onApplyGroupVideoRange(
+                                gIdx,
+                                parseRange(groupRangeQueries[group.id] ?? "", group.entries.length),
+                                "add"
+                              )
+                            }
+                          >
+                            + Add
+                          </button>
+                          <button
+                            className="pill-btn"
+                            style={{ fontSize: 10, padding: "3px 7px" }}
+                            disabled={parseRange(groupRangeQueries[group.id] ?? "", group.entries.length).size === 0}
+                            onClick={() =>
+                              onApplyGroupVideoRange(
+                                gIdx,
+                                parseRange(groupRangeQueries[group.id] ?? "", group.entries.length),
+                                "remove"
+                              )
+                            }
+                          >
+                            − Remove
+                          </button>
+                          <div style={{ flex: 1 }} />
+                          {gDownloaded > 0 && (
+                            <button
+                              className="pill-btn"
+                              style={{ fontSize: 10, padding: "3px 7px" }}
+                              onClick={() => onSelectGroupMissing(gIdx)}
+                            >
+                              Missing
+                            </button>
+                          )}
+                          <button
+                            className="pill-btn"
+                            style={{ fontSize: 10, padding: "3px 7px" }}
+                            onClick={() => onToggleGroupAll(gIdx, true)}
+                          >
+                            All
+                          </button>
+                          <button
+                            className="pill-btn"
+                            style={{ fontSize: 10, padding: "3px 7px" }}
+                            onClick={() => onToggleGroupAll(gIdx, false)}
+                          >
+                            None
+                          </button>
+                          <button
+                            className="pill-btn"
+                            style={{ fontSize: 10, padding: "3px 7px" }}
+                            onClick={() => onInvertGroupSelection(gIdx)}
+                          >
+                            Invert
+                          </button>
+                        </div>
+                      )}
+
                       {group.entries.map((entry, eIdx) => {
                         if (q && !entry.title.toLowerCase().includes(q) && !group.title.toLowerCase().includes(q)) {
                           return null;
@@ -600,7 +773,7 @@ export const NewDownloadView: React.FC<NewDownloadViewProps> = ({
                           <div
                             key={entry.index}
                             className={`entry-row ${entry.isSelected ? "selected" : ""}`}
-                            onClick={() => onToggleGroupEntry(gIdx, eIdx)}
+                            onClick={(e) => onToggleGroupEntry(gIdx, eIdx, e.shiftKey)}
                           >
                             <span style={{ color: entry.isSelected ? "var(--accent)" : "var(--text-secondary)", display: "flex" }}>
                               {entry.isSelected ? <CheckCircle2 size={15} /> : <Circle size={15} />}

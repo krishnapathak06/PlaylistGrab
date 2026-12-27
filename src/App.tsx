@@ -93,6 +93,7 @@ export const App: React.FC = () => {
   // Batch sources
   const [groups, setGroups] = useState<SourceGroup[]>([]);
   const isBatchMode = groups.length > 0;
+  const lastGroupClickedRef = useRef<{ groupIdx: number; entryIdx: number } | null>(null);
 
   // Queue
   const [jobs, setJobs] = useState<DownloadJob[]>([]);
@@ -601,7 +602,16 @@ export const App: React.FC = () => {
               }
             }}
             onInvertSelection={() => {
-              setEntries((prev) => prev.map((e) => ({ ...e, isSelected: !e.isSelected })));
+              if (isBatchMode) {
+                setGroups((prev) =>
+                  prev.map((g) => ({
+                    ...g,
+                    entries: g.entries.map((e) => ({ ...e, isSelected: !e.isSelected })),
+                  }))
+                );
+              } else {
+                setEntries((prev) => prev.map((e) => ({ ...e, isSelected: !e.isSelected })));
+              }
             }}
             onApplyRange={(set, rangeMode) => {
               setEntries((prev) =>
@@ -611,6 +621,55 @@ export const App: React.FC = () => {
                   if (rangeMode === "add") return inRange ? { ...e, isSelected: true } : e;
                   return inRange ? { ...e, isSelected: false } : e;
                 })
+              );
+            }}
+            onApplyBatchPlaylistRange={(set, rangeMode) => {
+              setGroups((prev) =>
+                prev.map((g, idx) => {
+                  const oneBased = idx + 1;
+                  const inRange = set.has(oneBased);
+                  if (rangeMode === "only") {
+                    return { ...g, entries: g.entries.map((e) => ({ ...e, isSelected: inRange })) };
+                  }
+                  if (rangeMode === "add") {
+                    return inRange ? { ...g, entries: g.entries.map((e) => ({ ...e, isSelected: true })) } : g;
+                  }
+                  return inRange ? { ...g, entries: g.entries.map((e) => ({ ...e, isSelected: false })) } : g;
+                })
+              );
+            }}
+            onApplyGroupVideoRange={(gIdx, set, rangeMode) => {
+              setGroups((prev) =>
+                prev.map((g, idx) => {
+                  if (idx !== gIdx) return g;
+                  return {
+                    ...g,
+                    entries: g.entries.map((e) => {
+                      const inRange = set.has(e.index);
+                      if (rangeMode === "only") return { ...e, isSelected: inRange };
+                      if (rangeMode === "add") return inRange ? { ...e, isSelected: true } : e;
+                      return inRange ? { ...e, isSelected: false } : e;
+                    }),
+                  };
+                })
+              );
+            }}
+            onSelectGroupMissing={(gIdx) => {
+              setGroups((prev) =>
+                prev.map((g, idx) =>
+                  idx === gIdx
+                    ? { ...g, entries: g.entries.map((e) => ({ ...e, isSelected: !e.isDownloaded })) }
+                    : g
+                )
+              );
+            }}
+            onInvertGroupSelection={(gIdx) => {
+              setGroups((prev) =>
+                prev.map((g, idx) =>
+                  idx === gIdx
+                    ? { ...g, entries: g.entries.map((e) => ({ ...e, isSelected: !e.isSelected })) }
+                    : g
+                )
               );
             }}
             onToggleGroupAll={(gIdx, sel) => {
@@ -629,16 +688,23 @@ export const App: React.FC = () => {
             onChangeGroupFolder={(gIdx, folder) => {
               setGroups((prev) => prev.map((g, i) => (i === gIdx ? { ...g, folderName: folder } : g)));
             }}
-            onToggleGroupEntry={(gIdx, eIdx) => {
+            onToggleGroupEntry={(gIdx, eIdx, shiftHeld) => {
               setGroups((prev) =>
-                prev.map((g, i) =>
-                  i === gIdx
-                    ? {
-                        ...g,
-                        entries: g.entries.map((e, j) => (j === eIdx ? { ...e, isSelected: !e.isSelected } : e)),
-                      }
-                    : g
-                )
+                prev.map((g, i) => {
+                  if (i !== gIdx) return g;
+                  const next = [...g.entries];
+                  const last = lastGroupClickedRef.current;
+                  if (shiftHeld && last && last.groupIdx === gIdx && last.entryIdx < next.length) {
+                    const target = next[last.entryIdx].isSelected;
+                    const lo = Math.min(last.entryIdx, eIdx);
+                    const hi = Math.max(last.entryIdx, eIdx);
+                    for (let k = lo; k <= hi; k++) next[k] = { ...next[k], isSelected: target };
+                  } else {
+                    next[eIdx] = { ...next[eIdx], isSelected: !next[eIdx].isSelected };
+                    lastGroupClickedRef.current = { groupIdx: gIdx, entryIdx: eIdx };
+                  }
+                  return { ...g, entries: next };
+                })
               );
             }}
             onDownloadSelected={handleDownloadSelected}

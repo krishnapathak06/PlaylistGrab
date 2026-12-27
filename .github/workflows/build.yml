@@ -80,8 +80,8 @@ jobs:
           cp -R "$APP" "$STAGE/PlaylistGrab.app"
           ln -s /Applications "$STAGE/Applications"
           VERSION="${GITHUB_REF_NAME#v}"
-          if [ -z "$VERSION" ] || [ "$GITHUB_REF_NAME" != refs/tags/* ]; then
-            VERSION="2.0.2"
+          if [ -z "$VERSION" ] || [[ "$GITHUB_REF" != refs/tags/* ]]; then
+            VERSION="2.0.5"
           fi
           hdiutil create -volname "PlaylistGrab" -srcfolder "$STAGE" -ov -format UDZO \
             "$BUNDLE_DIR/dmg/PlaylistGrab_${VERSION}_aarch64.dmg"
