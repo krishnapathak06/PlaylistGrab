@@ -371,7 +371,7 @@ export const App: React.FC = () => {
     const results: SourceGroup[] = new Array(total);
     let completed = 0;
     let nextIdx = 0;
-    const concurrency = 4;
+    const concurrency = 2;
 
     const worker = async () => {
       while (true) {

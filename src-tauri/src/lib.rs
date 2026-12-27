@@ -8,6 +8,7 @@ mod tools;
 
 use std::sync::Arc;
 use tauri::{AppHandle, State};
+use tokio::sync::RwLock;
 
 use crate::checker::{check_existing_entries, open_folder_in_os, resolve_destination, reveal_file_in_os};
 use crate::downloader::{execute_download, DownloadRegistry};
@@ -16,8 +17,11 @@ use crate::gdrive::detect_google_drive_accounts;
 use crate::models::{CookieConfig, DownloadRequest, FetchedSource, GoogleDriveAccount, ToolStatus, VideoEntry};
 use crate::tools::{find_ffmpeg_dir, find_tool, install_bundled_ytdlp_if_needed, reset_installed_ytdlp, run_capture};
 
+pub struct ToolUpdateLock(pub Arc<RwLock<()>>);
+
 #[tauri::command]
-async fn get_tool_status(app: AppHandle) -> ToolStatus {
+async fn get_tool_status(app: AppHandle, lock: State<'_, ToolUpdateLock>) -> Result<ToolStatus, String> {
+    let _guard = lock.0.read().await;
     install_bundled_ytdlp_if_needed(&app);
     let version = if let Some(exe) = find_tool(&app, "yt-dlp") {
         let (status, stdout, _) = run_capture(&app, &exe, &["--version".into()]).await;
@@ -36,17 +40,18 @@ async fn get_tool_status(app: AppHandle) -> ToolStatus {
         .map(|p| p.to_string_lossy().into_owned())
         .unwrap_or_else(|| ".".into());
 
-    ToolStatus {
+    Ok(ToolStatus {
         ytdlp_version: version,
         has_ffmpeg: find_ffmpeg_dir(&app).is_some(),
         has_deno: find_tool(&app, "deno").is_some(),
         default_download_folder: default_dl,
         platform: std::env::consts::OS.to_string(),
-    }
+    })
 }
 
 #[tauri::command]
-async fn update_ytdlp(app: AppHandle) -> Result<String, String> {
+async fn update_ytdlp(app: AppHandle, lock: State<'_, ToolUpdateLock>) -> Result<String, String> {
+    let _guard = lock.0.write().await;
     install_bundled_ytdlp_if_needed(&app);
     let exe = find_tool(&app, "yt-dlp").ok_or_else(|| "yt-dlp not found".to_string())?;
     let (status, stdout, stderr) = run_capture(&app, &exe, &["--ignore-config".into(), "-U".into()]).await;
@@ -66,13 +71,20 @@ async fn update_ytdlp(app: AppHandle) -> Result<String, String> {
 }
 
 #[tauri::command]
-async fn reset_ytdlp(app: AppHandle) -> Result<String, String> {
+async fn reset_ytdlp(app: AppHandle, lock: State<'_, ToolUpdateLock>) -> Result<String, String> {
+    let _guard = lock.0.write().await;
     reset_installed_ytdlp(&app);
     Ok("Reset to the version bundled with the app.".into())
 }
 
 #[tauri::command]
-async fn fetch_media(app: AppHandle, url: String, cookies: CookieConfig) -> Result<FetchedSource, String> {
+async fn fetch_media(
+    app: AppHandle,
+    lock: State<'_, ToolUpdateLock>,
+    url: String,
+    cookies: CookieConfig,
+) -> Result<FetchedSource, String> {
+    let _guard = lock.0.read().await;
     fetch_source(&app, &url, &cookies).await
 }
 
@@ -104,10 +116,13 @@ fn detect_gdrive_accounts() -> Vec<GoogleDriveAccount> {
 async fn start_download(
     app: AppHandle,
     registry: State<'_, Arc<DownloadRegistry>>,
+    lock: State<'_, ToolUpdateLock>,
     request: DownloadRequest,
 ) -> Result<(), String> {
     let reg = Arc::clone(&registry);
+    let update_lock = Arc::clone(&lock.0);
     tokio::spawn(async move {
+        let _guard = update_lock.read().await;
         execute_download(app, reg, request).await;
     });
     Ok(())
@@ -141,11 +156,13 @@ fn read_text_file(path: String) -> Result<String, String> {
 pub fn run() {
     let registry = Arc::new(DownloadRegistry::default());
     let reg_for_exit = Arc::clone(&registry);
+    let update_lock = ToolUpdateLock(Arc::new(RwLock::new(())));
 
     tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_shell::init())
         .manage(registry)
+        .manage(update_lock)
         .invoke_handler(tauri::generate_handler![
             get_tool_status,
             update_ytdlp,
