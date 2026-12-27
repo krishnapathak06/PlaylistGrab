@@ -53,10 +53,38 @@ jobs:
             chmod +x "$BINDIR/$tool"
           done
 
-      - name: Install frontend dependencies & build Tauri DMG
+      - name: Install frontend dependencies & build Tauri app
         run: |
           npm install
-          npx tauri build --target aarch64-apple-darwin --bundles dmg
+          npx tauri build --target aarch64-apple-darwin --bundles app
+
+      - name: Ad-hoc sign app bundle & package DMG
+        run: |
+          set -euo pipefail
+          BUNDLE_DIR="src-tauri/target/aarch64-apple-darwin/release/bundle"
+          APP="$BUNDLE_DIR/macos/PlaylistGrab.app"
+          BINDIR="$APP/Contents/Resources/resources/bin"
+
+          for tool in ffmpeg ffprobe; do
+            if [ -f "$BINDIR/$tool" ] && ! codesign --verify "$BINDIR/$tool" 2>/dev/null; then
+              codesign --force --sign - "$BINDIR/$tool"
+            fi
+          done
+
+          codesign --force --sign - --timestamp=none "$APP"
+          codesign --verify --strict --verbose=2 "$APP"
+
+          mkdir -p "$BUNDLE_DIR/dmg"
+          STAGE="$(mktemp -d)"
+          trap 'rm -rf "$STAGE"' EXIT
+          cp -R "$APP" "$STAGE/PlaylistGrab.app"
+          ln -s /Applications "$STAGE/Applications"
+          VERSION="${GITHUB_REF_NAME#v}"
+          if [ -z "$VERSION" ] || [ "$GITHUB_REF_NAME" != refs/tags/* ]; then
+            VERSION="2.0.2"
+          fi
+          hdiutil create -volname "PlaylistGrab" -srcfolder "$STAGE" -ov -format UDZO \
+            "$BUNDLE_DIR/dmg/PlaylistGrab_${VERSION}_aarch64.dmg"
 
       - name: Upload macOS DMG artifact
         uses: actions/upload-artifact@v4
