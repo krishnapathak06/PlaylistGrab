@@ -61,27 +61,24 @@ fn strip_index_prefix(s: &str) -> &str {
     s
 }
 
-pub fn check_existing_entries(
-    directory: &Path,
-    entries: &[VideoEntry],
-    _is_playlist: bool,
-    subtitles_only: bool,
-) -> Vec<usize> {
-    if !directory.exists() {
-        return vec![];
+fn strip_sub_lang_suffix(s: &str) -> &str {
+    // Strip trailing subtitle language tag like ".en", ".hi", ".zh-Hans", ".pt-BR"
+    if let Some(dot) = s.rfind('.') {
+        let suffix = &s[dot + 1..];
+        let valid_lang = !suffix.is_empty()
+            && suffix.len() <= 10
+            && suffix.chars().all(|c| c.is_ascii_alphanumeric() || c == '-');
+        if valid_lang && dot > 0 {
+            return &s[..dot];
+        }
     }
+    s
+}
 
-    let valid_exts: &[&str] = if subtitles_only {
-        &["srt", "vtt", "ass", "lrc"]
-    } else {
-        &["mp4", "mkv", "webm", "mp3", "m4a", "opus", "flac", "wav", "aac", "mov"]
+fn collect_media_bases(dir: &Path, valid_exts: &[&str], out: &mut Vec<String>) {
+    let Ok(read_dir) = fs::read_dir(dir) else {
+        return;
     };
-
-    let Ok(read_dir) = fs::read_dir(directory) else {
-        return vec![];
-    };
-
-    let mut media_bases: Vec<String> = Vec::new();
     for item in read_dir.flatten() {
         let name = item.file_name().to_string_lossy().into_owned();
         if name.starts_with('.')
@@ -100,9 +97,37 @@ pub fn check_existing_entries(
                     .and_then(|s| s.to_str())
                     .unwrap_or("")
                     .to_string();
-                media_bases.push(stem);
+                out.push(stem);
             }
         }
+    }
+}
+
+pub fn check_existing_entries(
+    directory: &Path,
+    entries: &[VideoEntry],
+    _is_playlist: bool,
+    subtitles_only: bool,
+) -> Vec<usize> {
+    let valid_exts: &[&str] = if subtitles_only {
+        &["srt", "vtt", "ass", "lrc"]
+    } else {
+        &["mp4", "mkv", "webm", "mp3", "m4a", "opus", "flac", "wav", "aac", "mov"]
+    };
+
+    let mut media_bases: Vec<String> = Vec::new();
+    if directory.exists() {
+        collect_media_bases(directory, valid_exts, &mut media_bases);
+    }
+    // Also check parent base folder in case files were saved directly there
+    if let Some(parent) = directory.parent() {
+        if parent.exists() {
+            collect_media_bases(parent, valid_exts, &mut media_bases);
+        }
+    }
+
+    if media_bases.is_empty() {
+        return vec![];
     }
 
     let mut downloaded_indices = Vec::new();
@@ -117,8 +142,14 @@ pub fn check_existing_entries(
                     return true;
                 }
             }
-            // 2. Match by normalized title (ignoring any leading "01 - " prefix)
-            let clean_file = normalize(strip_index_prefix(base_name));
+            // 2. Match by normalized title (ignoring any leading "01 - " prefix and subtitle ".en" suffix)
+            let without_prefix = strip_index_prefix(base_name);
+            let cleaned_stem = if subtitles_only {
+                strip_sub_lang_suffix(without_prefix)
+            } else {
+                without_prefix
+            };
+            let clean_file = normalize(cleaned_stem);
             if !clean_title.is_empty() && !clean_file.is_empty() {
                 if clean_file == clean_title {
                     return true;

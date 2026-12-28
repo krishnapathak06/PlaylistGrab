@@ -92,7 +92,7 @@ pub async fn fetch_source(
                 .map(str::trim)
                 .filter(|s| !s.is_empty());
 
-            let title = resolve_playlist_title(raw_title, channel, playlist_id);
+            let title = resolve_playlist_title(raw_title, channel, playlist_id, url);
             return Ok(FetchedSource {
                 title,
                 is_playlist: true,
@@ -146,7 +146,29 @@ fn video_url(entry: &serde_json::Map<String, Value>, id: &str) -> String {
     format!("https://www.youtube.com/watch?v={id}")
 }
 
-fn resolve_playlist_title(raw_title: &str, channel: Option<&str>, id: Option<&str>) -> String {
+fn fnv1a_short_hex(input: &str) -> String {
+    let mut hash: u64 = 0xcbf29ce484222325;
+    for b in input.as_bytes() {
+        hash ^= *b as u64;
+        hash = hash.wrapping_mul(0x100000001b3);
+    }
+    format!("{:08x}", (hash & 0xffff_ffff) as u32)
+}
+
+fn extract_watch_videos_tag(url: &str) -> Option<String> {
+    let query = url.split('?').nth(1)?;
+    for pair in query.split('&') {
+        if let Some(ids) = pair.strip_prefix("video_ids=") {
+            let trimmed = ids.trim();
+            if !trimmed.is_empty() {
+                return Some(format!("WatchList-{}", fnv1a_short_hex(trimmed)));
+            }
+        }
+    }
+    None
+}
+
+fn resolve_playlist_title(raw_title: &str, channel: Option<&str>, id: Option<&str>, url: &str) -> String {
     let lower = raw_title.to_lowercase();
     let generic = matches!(
         lower.as_str(),
@@ -166,6 +188,9 @@ fn resolve_playlist_title(raw_title: &str, channel: Option<&str>, id: Option<&st
     );
 
     if generic {
+        if let Some(watch_tag) = extract_watch_videos_tag(url) {
+            return watch_tag;
+        }
         if let Some(ch) = channel {
             return if raw_title.is_empty() {
                 ch.to_string()

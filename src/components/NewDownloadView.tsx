@@ -904,9 +904,7 @@ export const NewDownloadView: React.FC<NewDownloadViewProps> = ({
                 − Remove
               </button>
               <div style={{ flex: 1 }} />
-              {downloadedCount > 0 && (
-                <button className="pill-btn" onClick={onSelectMissingOnly}>Missing</button>
-              )}
+              <button className="pill-btn" onClick={onSelectMissingOnly}>Missing</button>
               <button className="pill-btn" onClick={() => onSetAllSelected(true)}>All</button>
               <button className="pill-btn" onClick={() => onSetAllSelected(false)}>None</button>
               <button className="pill-btn" onClick={onInvertSelection}>Invert</button>

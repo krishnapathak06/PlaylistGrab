@@ -244,7 +244,8 @@ export const App: React.FC = () => {
       curIsPlaylist: boolean,
       curFolder: string,
       curEntries: VideoEntry[],
-      curGroups: SourceGroup[]
+      curGroups: SourceGroup[],
+      selectMissingOnlyAfterScan = false
     ) => {
       if (!baseFolder) return;
       const subsOnly = curMode === "subtitles";
@@ -272,7 +273,11 @@ export const App: React.FC = () => {
               entries: g.entries.map((e) => ({
                 ...e,
                 isDownloaded: dlSet.has(e.index),
-                isSelected: dlSet.has(e.index) ? false : e.isSelected,
+                isSelected: selectMissingOnlyAfterScan
+                  ? !dlSet.has(e.index)
+                  : dlSet.has(e.index)
+                  ? false
+                  : e.isSelected,
               })),
             };
           })
@@ -297,13 +302,19 @@ export const App: React.FC = () => {
           prev.map((e) => ({
             ...e,
             isDownloaded: dlSet.has(e.index),
-            isSelected: dlSet.has(e.index) ? false : e.isSelected,
+            isSelected: selectMissingOnlyAfterScan
+              ? !dlSet.has(e.index)
+              : dlSet.has(e.index)
+              ? false
+              : e.isSelected,
           }))
         );
       }
     },
     []
   );
+
+  const batchFolderKey = groups.map((g) => g.folderName).join("|");
 
   useEffect(() => {
     if (!hasSource) return;
@@ -317,7 +328,7 @@ export const App: React.FC = () => {
       groups
     );
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [activeBaseFolder, mode, customPlaylistFolder]);
+  }, [activeBaseFolder, mode, customPlaylistFolder, batchFolderKey]);
 
   const fetchSingle = async (link: string) => {
     setIsFetching(true);
@@ -590,16 +601,16 @@ export const App: React.FC = () => {
               }
             }}
             onSelectMissingOnly={() => {
-              if (isBatchMode) {
-                setGroups((prev) =>
-                  prev.map((g) => ({
-                    ...g,
-                    entries: g.entries.map((e) => ({ ...e, isSelected: !e.isDownloaded })),
-                  }))
-                );
-              } else {
-                setEntries((prev) => prev.map((e) => ({ ...e, isSelected: !e.isDownloaded })));
-              }
+              refreshExisting(
+                activeBaseFolder,
+                mode,
+                isBatchMode,
+                sourceIsPlaylist,
+                customPlaylistFolder,
+                entries,
+                groups,
+                true
+              );
             }}
             onInvertSelection={() => {
               if (isBatchMode) {
@@ -654,12 +665,35 @@ export const App: React.FC = () => {
                 })
               );
             }}
-            onSelectGroupMissing={(gIdx) => {
+            onSelectGroupMissing={async (gIdx) => {
+              const g = groups[gIdx];
+              if (!g) return;
+              const downloaded = await invoke<number[]>("check_existing_downloads", {
+                baseFolder: activeBaseFolder,
+                playlistFolder: g.folderName,
+                isPlaylist: g.isPlaylist,
+                entries: g.entries.map((e) => ({
+                  index: e.index,
+                  title: e.title,
+                  duration: e.duration,
+                  url: e.url,
+                  videoId: e.videoId,
+                })),
+                subtitlesOnly: mode === "subtitles",
+              });
+              const dlSet = new Set(downloaded);
               setGroups((prev) =>
-                prev.map((g, idx) =>
+                prev.map((grp, idx) =>
                   idx === gIdx
-                    ? { ...g, entries: g.entries.map((e) => ({ ...e, isSelected: !e.isDownloaded })) }
-                    : g
+                    ? {
+                        ...grp,
+                        entries: grp.entries.map((e) => ({
+                          ...e,
+                          isDownloaded: dlSet.has(e.index),
+                          isSelected: !dlSet.has(e.index),
+                        })),
+                      }
+                    : grp
                 )
               );
             }}
